@@ -1,20 +1,30 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
 import { UndoToast, type UndoNotice } from "./UndoToast";
+
+const realMatches = Element.prototype.matches;
+
+/**
+ * Decide whether focus counts as keyboard focus. jsdom 31 has its own :focus-visible
+ * heuristic (script focus with no pointer input before it counts as keyboard), which
+ * would pause every notice it focuses on mount, so each test states the case it means.
+ */
+function stubFocusVisible(value: boolean) {
+  return vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) {
+    return selector === ":focus-visible" ? value : realMatches.call(this, selector);
+  });
+}
+
+// By default the notice follows a pointer action (the clicked delete button vanished).
+beforeEach(() => {
+  stubFocusVisible(false);
+});
 
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
-
-/** jsdom has no focus-visible heuristics; decide whether focus counts as keyboard focus. */
-function stubFocusVisible(value: boolean) {
-  const matches = Element.prototype.matches;
-  return vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) {
-    return selector === ":focus-visible" ? value : matches.call(this, selector);
-  });
-}
 
 const notice = (over: Partial<UndoNotice> = {}): UndoNotice => ({
   id: 1,
