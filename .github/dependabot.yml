@@ -19,9 +19,10 @@ updates:
       # eslint-config-next ships a compatible eslint-plugin-react.
       - dependency-name: "eslint"
         update-types: ["version-update:semver-major"]
-      # TypeScript 7: Next.js 16.2.x build refuses it ("does not provide
-      # the compiler API required by Next.js"). Remove once Next.js
-      # supports TypeScript 7 without the experimental flag.
+      # TypeScript 7: Next.js 16.5 builds with it, but typescript-eslint 8.x
+      # (used by eslint-config-next) supports only typescript <6.1.0 and stops
+      # eslint with "typescript-eslint does not support TS 7.0" (checked
+      # 2026-12-21). Remove once typescript-eslint supports TypeScript 7.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
   - package-ecosystem: "github-actions"
