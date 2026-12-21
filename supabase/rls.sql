@@ -23,6 +23,8 @@ drop policy if exists "Enable delete for all users" on public.readings;
 drop policy if exists "anon full access" on public.readings;
 
 -- Allow all operations only on your own rows (user_id = auth.uid()) (defense in depth).
+-- auth.uid() is wrapped in (select ...) so it runs once per statement, not once per row
+-- (Supabase advisor auth_rls_initplan).
 -- user_id is set automatically on insert by default auth.uid() in schema.sql.
 drop policy if exists "authenticated full access" on public.readings;
 drop policy if exists "own rows" on public.readings;
@@ -30,8 +32,8 @@ create policy "own rows"
   on public.readings
   for all
   to authenticated
-  using (user_id = auth.uid())
-  with check (user_id = auth.uid());
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
 
 -- buildings follows the same own-rows policy (a building is a child resource of the same user).
 alter table public.buildings enable row level security;
@@ -41,5 +43,5 @@ create policy "own rows"
   on public.buildings
   for all
   to authenticated
-  using (user_id = auth.uid())
-  with check (user_id = auth.uid());
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));

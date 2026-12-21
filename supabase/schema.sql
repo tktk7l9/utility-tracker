@@ -43,3 +43,5 @@ create table if not exists public.readings (
 create index if not exists readings_period_end_idx on public.readings (period_end);
 -- Speeds up building filters and FK checks.
 create index if not exists readings_building_id_idx on public.readings (building_id);
+-- Speeds up the RLS owner check and the FK to auth.users.
+create index if not exists buildings_user_id_idx on public.buildings (user_id);
