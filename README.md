@@ -91,6 +91,10 @@ recharts / Supabase (Postgres + Auth) / Vitest。デプロイは Cloudflare Work
 | `source` | `manual` / `csv` |
 | `building_id` | 建物（`buildings.id`）。手入力・CSV 取込では検針期間から自動推定も可 |
 
+「料金・総評」の一番上には、まだ登録していない請求の目安を出す（`src/lib/missing.ts`）。建物と種別ごとに、
+記録と記録のあいだの空き（10日以上）と、最後の記録からいまごろ届いているはずの請求を、ふだんの検針期間の長さから数える。
+1年以上記録のない種別は、契約が終わったものとして出さない。
+
 JSON エクスポートは `{ buildings, readings }` 形状（居住期間まで含めてバックアップが自己完結する）。
 
 ## CSV 取込

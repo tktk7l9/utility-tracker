@@ -158,6 +158,41 @@ describe("Dashboard delete and undo", () => {
   });
 });
 
+describe("Dashboard missing bills", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("names the bills not recorded yet and opens the import tab", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 8, 20) });
+    render(<Dashboard />);
+    const heading = await screen.findByRole("heading", { name: "まだ登録していない請求があるようです" });
+    expect(screen.getByText("電気：2026/08/01〜（1 件くらい）")).toBeTruthy();
+    expect(screen.queryByText(/途中が抜けている月は/)).toBeNull();
+
+    const card = heading.closest("div")!.parentElement!;
+    fireEvent.click(within(card).getByRole("button", { name: "請求書を取り込む" }));
+    expect(screen.getByRole("tab", { name: "取込" }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("adds the home's name when there are several, and stays silent when the records are up to date", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 8, 20) });
+    db.buildings.push({ id: "b0", name: "旧居", movedInOn: "2020-04-01", movedOutOn: "2024-03-31" });
+    db.readings.push(
+      { ...reading, id: "r1", buildingId: "b0", periodStart: "2024-01-01", periodEnd: "2024-01-31" },
+      { ...reading, id: "r2", buildingId: "b0", periodStart: "2024-03-01", periodEnd: "2024-03-31" },
+      { ...reading, id: "r3", periodStart: "2026-08-01", periodEnd: "2026-08-31" }
+    );
+    render(<Dashboard />);
+    expect(await screen.findByText("旧居の電気：2024/02/01〜02/29（1 件くらい）")).toBeTruthy();
+    expect(screen.getByText(/途中が抜けている月は/)).toBeTruthy();
+    expect(screen.queryByText(/自宅の電気/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /^自宅/ }));
+    expect(screen.queryByText("まだ登録していない請求があるようです")).toBeNull();
+  });
+});
+
 describe("Dashboard record editor", () => {
   it("returns focus to the row after cancelling", async () => {
     await openRecordsTab();
