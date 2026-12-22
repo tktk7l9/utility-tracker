@@ -80,22 +80,24 @@ export function parseCsv(input: string): string[][] {
   return rows;
 }
 
-/** Converts full-width alphanumerics/symbols, full-width spaces and assorted hyphens to half-width. */
+/** Converts full-width alphanumerics/symbols, full-width spaces and assorted hyphens/minus signs to half-width. */
 export function toHalfWidth(s: string): string {
   return s
     .replace(/[０-９Ａ-Ｚａ-ｚ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
     .replace(/．/g, ".")
     .replace(/，/g, ",")
+    .replace(/／/g, "/")
     .replace(/　/g, " ")
-    .replace(/[－ー―]/g, "-");
+    .replace(/[－ー―−]/g, "-");
 }
 
-/** Turns "¥1,234円" or full-width digits into a number. Empty or non-numeric gives null. */
+/** Turns "¥1,234円", full-width digits or a "▲500" credit into a number. Empty or non-numeric gives null. */
 export function normalizeNumber(raw: string | null | undefined): number | null {
   if (raw == null) return null;
   const s = toHalfWidth(String(raw))
     .replace(/[,\s¥￥円]/g, "")
-    .replace(/kWh|m3|m³|㎥/gi, "");
+    .replace(/kWh|m3|m³|㎥/gi, "")
+    .replace(/^[▲△]/, "-");
   if (s === "" || s === "-") return null;
   const n = Number(s);
   return Number.isFinite(n) ? n : null;
@@ -110,12 +112,33 @@ interface DateParts {
   d: number | null;
 }
 
+/** Year 1 of Reiwa is 2019, so a Reiwa year is this many years short of the Gregorian one. */
+const REIWA_OFFSET = 2018;
+
 /**
  * Splits one date notation into year, month and day. Year and day are optional
  * (partial forms such as "5月14日", "8年 7月分", "6月" are allowed). null if it cannot be parsed.
  */
 function parseDateParts(raw: string): DateParts | null {
-  let s = toHalfWidth(raw).trim();
+  // A time after the date ("2026/06/01 00:00:00") says nothing about the period.
+  const s = toHalfWidth(raw)
+    .trim()
+    .replace(/[\sT]\d{1,2}:\d{2}(:\d{2})?$/, "");
+  // Digits only, as exported by some systems: "20260601" or "202606".
+  const compact = /^(\d{4})(\d{2})(\d{2})?$/.exec(s);
+  if (compact) {
+    return { y: Number(compact[1]), m: Number(compact[2]), d: compact[3] ? Number(compact[3]) : null };
+  }
+  // A year that names its era is that era's; only a bare 2-digit year is guessed (resolveTwoDigitYear).
+  const era = /^(?:令和|R)\s*(元|\d{1,2})(?=\D)/i.exec(s);
+  if (!era) return parseSeparated(s);
+  const p = parseSeparated((era[1] === "元" ? "1" : era[1]) + s.slice(era[0].length));
+  return p?.y == null ? null : { ...p, y: REIWA_OFFSET + p.y };
+}
+
+/** The part of parseDateParts for a date whose year, month and day are separated. */
+function parseSeparated(date: string): DateParts | null {
+  let s = date;
   if (s === "") return null;
   const hasYear = s.includes("年");
   const hasMonth = s.includes("月");
@@ -148,19 +171,27 @@ function parseDateParts(raw: string): DateParts | null {
 function resolveTwoDigitYear(y: number, todayYear: number): number {
   const west = 2000 + y;
   if (y < 1) return west;
-  const reiwa = 2018 + y;
+  const reiwa = REIWA_OFFSET + y;
   return Math.abs(reiwa - todayYear) < Math.abs(west - todayYear) ? reiwa : west;
 }
 
-/** Builds "YYYY-MM-DD" from year/month/day with range checks. null when out of range. */
+/** Number of days in the month (m = 1-12). */
+function daysIn(y: number, m: number): number {
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
+/**
+ * Builds "YYYY-MM-DD" from year/month/day. null when that day does not exist: Postgres rejects
+ * "2026-02-31", and one such row would fail the whole import instead of being reported as a row error.
+ */
 function toIso(y: number, m: number, d: number): string | null {
-  if (y < 1900 || y > 2999 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+  if (y < 1900 || y > 2999 || m < 1 || m > 12 || d < 1 || d > daysIn(y, m)) return null;
   return `${y}-${pad2(m)}-${pad2(d)}`;
 }
 
 /**
- * Normalizes "2026/6/1" "2026-06-01" "2026年6月1日" "2026年6月" (day omitted = 1st) "8年 7月分" (Japanese era year) to
- * "YYYY-MM-DD". For ranges like "6月 ～ 7月分" the end side is used. null if it cannot be parsed.
+ * Normalizes "2026/6/1" "2026-06-01" "2026年6月1日" "20260601" "2026年6月" (day omitted = 1st) "8年 7月分" "令和8年7月分"
+ * (Japanese era year) to "YYYY-MM-DD". For ranges like "6月 ～ 7月分" the end side is used. null if it cannot be parsed.
  */
 export function normalizeDate(raw: string | null | undefined, today: Date = new Date()): string | null {
   if (raw == null) return null;
@@ -175,6 +206,7 @@ export function normalizeDate(raw: string | null | undefined, today: Date = new 
  * Splits a period inside one cell, like "5月14日 ～ 7月10日", into {start, end}.
  * A side without a year takes the year of anchorEnd ("YYYY-MM-DD" from the period-end column);
  * when the months differ by more than half a year or start > end, it is corrected as crossing a year (Dec -> Jan etc.).
+ * A side without a day covers its whole month: "6月 ～ 7月分" runs from June 1 to July 31.
  */
 export function normalizeDateRange(
   raw: string | null | undefined,
@@ -198,7 +230,7 @@ export function normalizeDateRange(
     if (ep.m - anchorM > 6) ey -= 1;
     else if (anchorM - ep.m > 6) ey += 1;
   }
-  const end = toIso(ey, ep.m, ep.d ?? 1);
+  const end = toIso(ey, ep.m, ep.d ?? daysIn(ey, ep.m));
   if (end == null) return null;
 
   let sy: number;
@@ -206,7 +238,7 @@ export function normalizeDateRange(
     sy = sp.y < 100 ? resolveTwoDigitYear(sp.y, today.getFullYear()) : sp.y;
   } else {
     sy = ey;
-    if (sp.m > ep.m || (sp.m === ep.m && (sp.d ?? 1) > (ep.d ?? 1))) sy -= 1;
+    if (sp.m > ep.m || (sp.m === ep.m && (sp.d ?? 1) > (ep.d ?? 31))) sy -= 1;
   }
   const start = toIso(sy, sp.m, sp.d ?? 1);
   if (start == null) return null;
@@ -217,8 +249,7 @@ export function normalizeDateRange(
 /** Returns the first and last day of the month containing "YYYY-MM-DD". */
 export function monthRange(iso: string): { start: string; end: string } {
   const [y, m] = iso.split("-").map(Number);
-  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  return { start: `${y}-${pad2(m)}-01`, end: `${y}-${pad2(m)}-${pad2(lastDay)}` };
+  return { start: `${y}-${pad2(m)}-01`, end: `${y}-${pad2(m)}-${pad2(daysIn(y, m))}` };
 }
 
 export interface CsvMapping {

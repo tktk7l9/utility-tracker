@@ -51,7 +51,7 @@ describe("parseCsv", () => {
 
 describe("toHalfWidth", () => {
   it("converts full-width alphanumerics, symbols, spaces and hyphen variants to half-width", () => {
-    expect(toHalfWidth("ＡＢ１２３．，　－ー―")).toBe("AB123., ---");
+    expect(toHalfWidth("ＡＢ１２３．，　－ー―−／")).toBe("AB123., ----/");
   });
 });
 
@@ -62,6 +62,11 @@ describe("normalizeNumber", () => {
     expect(normalizeNumber("5 m³")).toBe(5);
     expect(normalizeNumber("１，２３４")).toBe(1234);
     expect(normalizeNumber("1,234.56")).toBe(1234.56);
+  });
+  it("reads a credit written with a triangle or a minus sign as negative", () => {
+    expect(normalizeNumber("▲1,234")).toBe(-1234);
+    expect(normalizeNumber("△500円")).toBe(-500);
+    expect(normalizeNumber("−500")).toBe(-500);
   });
   it("returns null for empty, hyphen, non-numeric and null", () => {
     expect(normalizeNumber("")).toBeNull();
@@ -95,6 +100,23 @@ describe("normalizeDate", () => {
     expect(normalizeDate(" 8年 6月 ～  8年 7月分", today)).toBe("2026-07-01");
     expect(normalizeDate("2026/06")).toBe("2026-06-01");
   });
+  it("reads a year that names its era, whatever today is", () => {
+    const later = new Date("2040-01-01");
+    expect(normalizeDate("令和8年6月1日", later)).toBe("2026-06-01");
+    expect(normalizeDate("令和8年7月分", later)).toBe("2026-07-01");
+    expect(normalizeDate("令和元年12月31日", later)).toBe("2019-12-31");
+    expect(normalizeDate("R08.06.19", later)).toBe("2026-06-19");
+    expect(normalizeDate("令和8年", later)).toBeNull(); // No month
+    expect(normalizeDate("R8月5日", later)).toBeNull(); // No year after the era
+  });
+  it("reads digits-only dates and drops a time after the date", () => {
+    expect(normalizeDate("20260619")).toBe("2026-06-19");
+    expect(normalizeDate("202606")).toBe("2026-06-01");
+    expect(normalizeDate("20261301")).toBeNull();
+    expect(normalizeDate("2026/06/19 00:00:00")).toBe("2026-06-19");
+    expect(normalizeDate("2026-06-19T09:30")).toBe("2026-06-19");
+    expect(normalizeDate("２０２６／６／１９")).toBe("2026-06-19");
+  });
   it("returns null for partial forms without a year (month-day, month only, day only)", () => {
     expect(normalizeDate("5月14日")).toBeNull();
     expect(normalizeDate("6月")).toBeNull();
@@ -110,6 +132,10 @@ describe("normalizeDate", () => {
     expect(normalizeDate("2026/13/01")).toBeNull();
     expect(normalizeDate("1899/06/01")).toBeNull();
     expect(normalizeDate("2026/06/40")).toBeNull();
+    // Days the calendar does not have, which Postgres would reject
+    expect(normalizeDate("2026/02/29")).toBeNull();
+    expect(normalizeDate("2026/06/31")).toBeNull();
+    expect(normalizeDate("2028/02/29")).toBe("2028-02-29");
   });
 });
 
@@ -149,7 +175,7 @@ describe("normalizeDateRange", () => {
   it("uses its own year on a side that has one (Japanese era or Gregorian)", () => {
     expect(normalizeDateRange("8年6月 ～ 8年7月分", "2030-01-01", today)).toEqual({
       start: "2026-06-01",
-      end: "2026-07-01",
+      end: "2026-07-31",
     });
     expect(normalizeDateRange("2026/5/14 ～ 2026/7/10", "2030-01-01", today)).toEqual({
       start: "2026-05-14",
@@ -161,23 +187,27 @@ describe("normalizeDateRange", () => {
     });
   });
 
-  it("treats a month-only side as the 1st", () => {
+  it("starts a month-only side on the 1st", () => {
     expect(normalizeDateRange("6月 ～ 7月10日", "2026-07-01", today)).toEqual({
       start: "2026-06-01",
       end: "2026-07-10",
     });
   });
 
-  it("treats a missing day as the 1st when comparing sides within the same month", () => {
+  it("covers the whole month of a side without a day", () => {
     // Start without a day: the 1st never comes after the end, so the year stays.
     expect(normalizeDateRange("6月 ～ 6月30日", "2026-06-30", today)).toEqual({
       start: "2026-06-01",
       end: "2026-06-30",
     });
-    // End without a day: a start after the 1st is read as the previous year.
+    // End without a day: it ends on the last day, so a start within that month stays in the same year.
     expect(normalizeDateRange("6月20日 ～ 6月", "2026-06-30", today)).toEqual({
-      start: "2025-06-20",
-      end: "2026-06-01",
+      start: "2026-06-20",
+      end: "2026-06-30",
+    });
+    expect(normalizeDateRange("1月 ～ 2月分", "2028-02-01", today)).toEqual({
+      start: "2028-01-01",
+      end: "2028-02-29",
     });
   });
 
@@ -203,6 +233,18 @@ describe("monthRange", () => {
 });
 
 describe("mapRowsToReadings", () => {
+  it("reports a row whose date does not exist and keeps the others", () => {
+    const { readings, errors } = mapRowsToReadings(
+      [
+        ["2026/02/31", "3000"],
+        ["2026/03/31", "3100"],
+      ],
+      { utility: "electricity", buildingId: "b1", hasHeader: false, columns: { periodEnd: 0, amount: 1 } }
+    );
+    expect(errors).toEqual([{ row: 0, reason: "日付を解釈できません" }]);
+    expect(readings.map((r) => r.periodEnd)).toEqual(["2026-03-31"]);
+  });
+
   it("with a header and a month-only column, prorates across the whole month (TEPCO style)", () => {
     const rows = [
       ["年月", "使用量(kWh)", "請求額(円)"],
