@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { UTILITIES, type Building, type NewBuilding, type NewReading, type Reading } from "@/lib/domain";
 import { toMonthlySeries, trimIncompleteEnds } from "@/lib/aggregate";
+import { sortBuildings } from "@/lib/buildings";
 import { toCsv, toExportJson, exportFilename } from "@/lib/export";
 import {
   bulkUpsert,
@@ -23,10 +24,12 @@ import {
   updateReading,
 } from "@/lib/supabase";
 import { friendlyError } from "@/lib/errors";
+import { findMissingBills } from "@/lib/missing";
 import { planImportUndo, previousValues, undoImport, withoutId } from "@/lib/undo";
 import { formatPeriod, formatYen } from "@/lib/utils";
 import { UndoToast, type UndoNotice } from "@/components/UndoToast";
 
+import { MissingBillsNotice } from "./MissingBillsNotice";
 import { SummaryCards } from "./SummaryCards";
 import { ProviderLinks } from "./ProviderLinks";
 import { StatsStrip } from "./StatsStrip";
@@ -115,6 +118,11 @@ export function Dashboard() {
     for (const r of readings) counts.set(r.buildingId, (counts.get(r.buildingId) ?? 0) + 1);
     return counts;
   }, [readings]);
+  const [today] = useState(() => new Date());
+  const missingBills = useMemo(
+    () => findMissingBills(visibleReadings, sortBuildings(buildings), today),
+    [visibleReadings, buildings, today]
+  );
   const trimmedCount = rawMonthly.length - monthly.length;
   const defaultBuildingId = selectedBuildingId === "all" ? null : selectedBuildingId;
 
@@ -245,6 +253,7 @@ export function Dashboard() {
         </TabsList>
 
         <TabsContent value="overview" className="space-y-4">
+          <MissingBillsNotice missing={missingBills} buildings={buildings} onStartImport={() => setTab("entry")} />
           <SummaryCards monthly={monthly} onStartImport={() => setTab("entry")} />
           <StatsStrip data={monthly} />
           <div className="grid gap-4 lg:grid-cols-3">
