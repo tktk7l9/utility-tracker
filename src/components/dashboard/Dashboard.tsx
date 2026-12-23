@@ -296,7 +296,7 @@ export function Dashboard() {
               <CardTitle className="text-base">前年同月比・季節性</CardTitle>
             </CardHeader>
             <CardContent>
-              <YoYChart data={monthly} />
+              <YoYChart data={monthly} readings={visibleReadings} />
             </CardContent>
           </Card>
         </TabsContent>

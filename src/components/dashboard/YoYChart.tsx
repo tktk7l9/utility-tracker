@@ -12,7 +12,8 @@ import {
   ResponsiveContainer,
 } from "recharts";
 
-import { UTILITIES, UTILITY_ORDER, type Utility } from "@/lib/domain";
+import { UTILITIES, UTILITY_ORDER, type Reading, type Utility } from "@/lib/domain";
+import { changeCauses } from "@/lib/causes";
 import {
   amountMetric,
   seasonalAverages,
@@ -25,6 +26,7 @@ import {
 } from "@/lib/aggregate";
 import { formatPercent, formatSignedYen, formatYen } from "@/lib/utils";
 import { ToggleChip } from "@/components/ui/toggle-chip";
+import { ChangeCauses } from "./ChangeCauses";
 
 type MetricKey = "total" | Utility;
 
@@ -99,7 +101,7 @@ function YoYTooltip({ active, payload, current, previous }: TooltipProps) {
   );
 }
 
-export function YoYChart({ data }: { data: MonthlyBucket[] }) {
+export function YoYChart({ data, readings }: { data: MonthlyBucket[]; readings: Reading[] }) {
   const [metricKey, setMetricKey] = useState<MetricKey>("total");
   const [baseYear, setBaseYear] = useState<string | undefined>(undefined);
 
@@ -108,6 +110,9 @@ export function YoYChart({ data }: { data: MonthlyBucket[] }) {
   const seasonal = seasonalAverages(data, metric);
   const merged = rows.map((r, i) => ({ ...r, avg: seasonal[i].count ? seasonal[i].average : null }));
   const totals = yoyTotals(rows);
+  const causes = current
+    ? changeCauses(data, readings, current).filter((c) => metricKey === "total" || c.utility === metricKey)
+    : [];
 
   const options: { key: MetricKey; label: string }[] = [
     { key: "total", label: "合計" },
@@ -223,6 +228,7 @@ export function YoYChart({ data }: { data: MonthlyBucket[] }) {
             横軸は月（1〜12月）。{previous ? `各月の左の枠が${previous}年、右の塗りが${current}年です。` : ""}
             季節平均は、記録のあるすべての年の同じ月の平均です。
           </p>
+          <ChangeCauses causes={causes} />
         </>
       )}
     </div>
