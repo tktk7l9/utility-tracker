@@ -7,12 +7,13 @@ export function cn(...inputs: ClassValue[]) {
 
 /** Formats a number as 「1,234円」 (rounded). */
 export function formatYen(value: number): string {
-  return `${Math.round(value).toLocaleString("ja-JP")}円`;
+  // `+ 0` turns the -0 that Math.round(-0.4) gives into 0, which would print as 「-0円」.
+  return `${(Math.round(value) + 0).toLocaleString("ja-JP")}円`;
 }
 
 /** Signed yen for differences: 1200 -> "+1,200円", -800 -> "-800円". */
 export function formatSignedYen(value: number): string {
-  return `${value > 0 ? "+" : ""}${formatYen(value)}`;
+  return `${Math.round(value) > 0 ? "+" : ""}${formatYen(value)}`;
 }
 
 /** Rounds a decimal to the given digits and formats it in the Japanese locale (no trailing zeros). */

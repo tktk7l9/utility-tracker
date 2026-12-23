@@ -23,6 +23,10 @@ describe("formatSignedYen", () => {
     expect(formatSignedYen(-800)).toBe("-800円");
     expect(formatSignedYen(0)).toBe("0円");
   });
+  it("shows a difference that rounds to zero without a sign", () => {
+    expect(formatSignedYen(0.4)).toBe("0円");
+    expect(formatSignedYen(-0.4)).toBe("0円");
+  });
 });
 
 describe("formatNumber", () => {
